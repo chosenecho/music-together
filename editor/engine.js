@@ -101,15 +101,39 @@ const Music = (() => {
       }
     }
     const read=()=>({...structuredClone(song),instance,selection:{...selection},selectionRevision})
-    function commit(next){
+    const log=[], sinceVersion=song.version
+    function install(next,origin){
+      const difference=(a,b)=>{
+        const index=new Map(b.notes.map(n=>[n.id,n]))
+        return a.notes.filter(n=>{
+          const m=index.get(n.id)
+          return !m||n.at!==m.at||n.row!==m.row||n.len!==m.len||n.vol!==m.vol
+        })
+      }
+      log.push({version:next.version,origin,removed:difference(song,next),added:difference(next,song)})
+      if(log.length>16)log.shift()
+      song=next
+    }
+    function recent(r){
+      const edits=[], visible=n=>n.at<r.b&&end(n)>r.a&&(r.track==='all'||group(n)===r.track)
+      let remaining=64,truncated=song.version-sinceVersion>log.length
+      for(let i=log.length-1;i>=0;i--){
+        const entry=log[i],added=entry.added.filter(visible),removed=entry.removed.filter(visible)
+        remaining-=added.length+removed.length
+        if(remaining<0){truncated=true;break}
+        if(added.length||removed.length)edits.unshift({...entry,added,removed})
+      }
+      return structuredClone({sinceVersion,priorUnavailable:sinceVersion>1,truncated,edits})
+    }
+    function commit(next,origin){
       check(song.version<maxEdit,'已达编辑版本上限，仍可撤销和保存')
       const parsed=parse({...next,version:song.version+1})
       history.push(song)
       if(history.length>historyLimit) history.shift()
-      song=parsed
+      install(parsed,origin)
     }
     // Local edits and accepted proposals enter the same validator.
-    function apply(p,scope){
+    function apply(p,scope,origin='manual'){
       check(idOk(p.request)&&p.instance===instance&&p.id===song.id,'作品已切换')
       const key=JSON.stringify(p), previous=receipts.get(p.request)
       if(previous){
@@ -124,15 +148,15 @@ const Music = (() => {
       const remove=new Set(p.remove)
       const old=song.notes.filter(n=>remove.has(n.id))
       check(Array.isArray(p.remove)&&old.length===p.remove.length&&old.every(allowed)&&Array.isArray(p.add)&&p.add.every(allowed),'越界或目标已失效')
-      commit({...song,notes:song.notes.filter(n=>!remove.has(n.id)).concat(p.add)})
+      commit({...song,notes:song.notes.filter(n=>!remove.has(n.id)).concat(p.add)},origin)
       receipts.set(p.request,{key,version:song.version})
       return song.version
     }
-    return {read,select,apply,checkpoint,previewChanged(){selectionRevision++},
-      canUndo:()=>history.length>0,tempo:bpm=>commit({...song,bpm}),
-      undo(){
+    return {read,recent,select,apply,checkpoint,previewChanged(){selectionRevision++},
+      canUndo:()=>history.length>0,tempo:(bpm,origin='manual')=>commit({...song,bpm},origin),
+      undo(origin='manual'){
         if(!history.length)return
-        song=parse({...history.at(-1),version:song.version+1})
+        install(parse({...history.at(-1),version:song.version+1}),origin)
         history.pop()
       }}
   }

@@ -116,13 +116,109 @@ function adoption(b,r){
   }
   check(!changed.size&&!preserved.size)
 }
-export function project(input,record,before){
+function recentEdits(history,r,version,notes){
+  const {sinceVersion,priorUnavailable,truncated,edits}=history
+  check(int(sinceVersion,1,version)&&priorUnavailable===(sinceVersion>1)&&typeof truncated==='boolean')
+  check(Array.isArray(edits)&&edits.length<=16&&(truncated||version-sinceVersion<=16))
+  const current=new Map(notes.map(n=>[n.id,n]))
+  let limit=64,upper=version
+  const safe=[]
+  for(const entry of [...edits].reverse()){
+    const {version:v,origin}=entry
+    check(int(v,Math.max(sinceVersion+1,version-15),upper)&&['manual','model'].includes(origin))
+    upper=v-1
+    const added=list(entry.added,n=>note(n,r)),removed=list(entry.removed,n=>note(n,r))
+    limit-=added.length+removed.length
+    check(limit>=0&&added.length+removed.length>0)
+    for(const n of added){
+      check(current.has(n.id)&&sameSound(n,current.get(n.id)))
+      current.delete(n.id)
+    }
+    for(const n of removed){
+      check(!current.has(n.id)&&!added.some(m=>m.id===n.id&&sameSound(m,n)))
+      current.set(n.id,n)
+    }
+    validateNotes([...current.values()])
+    safe.unshift({version:v,origin,added,removed})
+  }
+  return {sinceVersion,priorUnavailable,truncated,edits:safe}
+}
+function scoreState(record){
   const {version,selectionRevision,bpm,mode,playing,looping,canUndo}=record
   check(int(bpm,60,180)&&['original','A','B'].includes(mode)&&[playing,looping,canUndo].every(v=>typeof v==='boolean'))
   const selection=scope(record.selection)
   const result={ok:true,version,selectionRevision,bpm,mode,playing,looping,canUndo,selection,playhead:position(record.playhead)}
   check(playing===(result.playhead!==null))
   if(result.playhead)check(int(result.playhead.at,selection.a,selection.b-1))
+  return result
+}
+function invalidRead({from,to,track}){
+  return (from!==undefined&&!int(from,1,8))||(to!==undefined&&!int(to,1,8))||
+    (from!==undefined&&to!==undefined&&from>to)||
+    (track!==undefined&&!['all','melody','drums'].includes(track))
+}
+// Verify parameter rejections from the request alone, without trusting editor state.
+function invalidParameters(x,required){
+  if(x.op==='read')return invalidRead(x)
+  if(required.some(key=>!Object.hasOwn(x,key)))return true
+  switch(x.op){
+    case 'tempo':return !int(x.bpm,60,180)
+    case 'variant':return !['original','A','B'].includes(x.mode)
+    case 'loop':return typeof x.enabled!=='boolean'
+    case 'export':return !['wav','json','zip'].includes(x.format)
+    case 'copy':return x.track!=='drums'||!int(x.from,1,8)||!int(x.to,1,8)||x.from===x.to
+    case 'select':case 'patch':{
+      try{scope(x)}catch{return true}
+      if(x.op==='select')return false
+      if(!Array.isArray(x.remove)||!Array.isArray(x.add)||!x.remove.length&&!x.add.length)return true
+      try{
+        ids(x.remove)
+        list(x.add,n=>{
+          check(Object.keys(n).length===4&&['row','at','len','vol'].every(k=>Object.hasOwn(n,k)))
+          check(n.at>=x.a&&n.at+n.len<=x.b)
+          return note({...n,id:'proposed'},x)
+        })
+      }catch{return true}
+    }
+  }
+  return false
+}
+export function projectFailure(input,record,before,required=[]){
+  const {reason}=record
+  check(record.ok===false)
+  if(reason==='studioActive'||reason==='reopened')return {ok:false,reason}
+  if(reason==='invalid'){
+    check(invalidParameters(input,required))
+    return {ok:false,reason}
+  }
+  check(input.op!=='read'&&record.instance===input.instance)
+  check(int(record.version,input.version,1e12+60)&&int(record.selectionRevision,input.selectionRevision,Number.MAX_SAFE_INTEGER))
+  const audio=['listen','variant'].includes(input.op)
+  check(['editing','stale'].includes(reason)||
+    (audio&&['playbackFailed','interrupted','startTimeout'].includes(reason))||
+    (reason==='previewActive'&&['copy','tempo','undo','patch'].includes(input.op))||
+    (reason==='nothingToUndo'&&input.op==='undo'))
+  const {ok,...state}=scoreState(record)
+  const sameVersion=state.version===input.version
+  const sameRevision=state.selectionRevision===input.selectionRevision
+  if(sameVersion)check(state.bpm===before.bpm&&state.canUndo===before.canUndo)
+  if(sameRevision)check(state.mode===before.mode&&sameScope(state.selection,before.selection))
+  if(['editing','previewActive','nothingToUndo'].includes(reason))check(sameVersion&&sameRevision)
+  if(reason==='stale')check(!sameVersion||!sameRevision)
+  if(reason==='previewActive')check(state.mode!=='original')
+  if(reason==='nothingToUndo')check(!state.canUndo)
+  if(reason==='playbackFailed'||reason==='startTimeout'){
+    const mode=input.op==='variant'?input.mode:before.mode
+    const delta=input.op==='variant'?Number(before.mode!=='original')+Number(mode!=='original'):0
+    check(!state.playing&&state.version===input.version&&state.mode===mode&&
+      state.selectionRevision===input.selectionRevision+delta&&sameScope(state.selection,before.selection)&&
+      state.canUndo===before.canUndo&&state.bpm===before.bpm)
+  }
+  return {ok:false,reason,state}
+}
+export function project(input,record,before){
+  const result=scoreState(record)
+  const {version,bpm,selection,mode}=result
   if(input.op!=='read')transition(input,before,result)
   if(input.op==='read'){
     const r=requestScope(input,selection)
@@ -131,6 +227,7 @@ export function project(input,record,before){
     check(record.selected===null||notes.some(n=>n.id===record.selected))
     const crossing={left:notes.filter(n=>n.at<r.a).map(n=>n.id),right:notes.filter(n=>n.at+n.len>r.b).map(n=>n.id)}
     Object.assign(result,{range:r,notes,crossing,selected:record.selected})
+    if(input.recent===true)result.recent=recentEdits(record.recent,r,version,notes)
     check((record.previewNotes!==undefined)===(mode!=='original'))
     if(record.previewNotes!==undefined)result.previewNotes=list(record.previewNotes,n=>note(n,r))
     for(const ns of [notes,result.previewNotes??[]]){
@@ -161,4 +258,33 @@ export function project(input,record,before){
     Object.assign(result,{filename:record.filename,seconds:1920/bpm,downloadRequested:true})
   }
   return result
+}
+
+// The studio receipt carries no score instance, editable view, IDs or free text.
+export function projectStudio(record){
+  const {format,version,bpm,bars,activeTrack,tracks,measurement}=record
+  check(record.ok===true&&format==='studio-1'&&record.audioHeard===false&&record.readOnly===true)
+  check(int(version,1,Number.MAX_SAFE_INTEGER)&&Number.isFinite(bpm)&&bpm>=60&&bpm<=180&&int(bars,1,128))
+  check(Array.isArray(tracks)&&tracks.length>0&&tracks.length<=8&&(activeTrack===null||int(activeTrack,1,tracks.length)))
+  let remaining=4096
+  const summary=Array.from(tracks,({voice,notes,cutoffPoints,mute,solo})=>{
+    check(['piano','pluck','bass','pad','lead','drums','sample'].includes(voice))
+    check(int(notes,0,remaining)&&int(cutoffPoints,0,bars*16+1)&&typeof mute==='boolean'&&typeof solo==='boolean')
+    remaining-=notes
+    return {voice,notes,cutoffPoints,mute,solo}
+  })
+  let meters=null
+  if(measurement!==null){
+    const {rate,frames,peak,rms,correlation}=measurement
+    const {startFrame,endFrame}=measurement
+    const labels={point:'masterOutput',levelUnit:'linearFS',correlationUnit:'dimensionless',
+      peakAlgorithm:'absoluteSampleMax',rmsAlgorithm:'jointStereoRMS',correlationAlgorithm:'normalizedLRDot'}
+    check(rate===48000&&int(frames,1,16384)&&measurement.version===version&&
+      int(startFrame,0,Math.round(bars*16*720000/bpm)+192000-frames)&&endFrame===startFrame+frames&&
+      Object.entries(labels).every(([key,value])=>measurement[key]===value))
+    check(Number.isFinite(peak)&&peak<=3.403e38&&Number.isFinite(rms)&&rms>=0&&rms<=peak)
+    check(correlation===null||Number.isFinite(correlation)&&Math.abs(correlation)<=1&&peak>0)
+    meters={rate,frames,peak,rms,correlation,version,startFrame,endFrame,...labels}
+  }
+  return {ok:true,format,version,bpm,bars,activeTrack,tracks:summary,measurement:meters,audioHeard:false,readOnly:true}
 }

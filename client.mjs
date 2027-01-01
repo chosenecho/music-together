@@ -2,6 +2,35 @@ import {servePanel} from './controls.mjs'
 import {dictionary} from './messages.mjs'
 import {remote} from './wire.mjs'
 
+const workspace={
+  zh:['展开工作区','退出全屏，返回对话','工作站草稿未更新，请保存工程'],
+  en:['Expand workspace','Exit fullscreen and return to chat','Studio draft not updated. Save the project.'],
+  ja:['ワークスペースを広げる','全画面を終了して会話に戻る','下書きが更新されませんでした。プロジェクトを保存してください。'],
+  es:['Ampliar espacio de trabajo','Salir de pantalla completa y volver al chat','Borrador sin actualizar. Guarda el proyecto.'],
+  fr:['Agrandir l’espace de travail','Quitter le plein écran et revenir à la discussion','Brouillon non mis à jour. Enregistrez le projet.'],
+  de:['Arbeitsbereich vergrößern','Vollbild beenden und zurück zum Chat','Entwurf nicht aktualisiert. Projekt speichern.'],
+  ru:['Развернуть рабочую область','Выйти из полноэкранного режима и вернуться в чат','Черновик не обновлён. Сохраните проект.'],
+  pt:['Expandir área de trabalho','Sair da tela cheia e voltar à conversa','Rascunho não atualizado. Salve o projeto.']
+}
+
+// Keep only bounded JSON, never a structured clone with uncounted binary buffers.
+// Project validation belongs to the editor on restore.
+function cacheStudio(slot,value){
+  try{
+    if(!value||typeof value!=='object'||Object.getPrototypeOf(value)!==Object.prototype)return false
+    const json=JSON.stringify(value,(_,item)=>{
+      if(item&&typeof item==='object'&&!Array.isArray(item)&&Object.getPrototypeOf(item)!==Object.prototype)
+        throw Error('studioDraft')
+      if(typeof item==='undefined'||(typeof item==='number'&&!Number.isFinite(item)))throw Error('studioDraft')
+      return item
+    })
+    const limit=8*1024*1024
+    if(json.length>limit||new TextEncoder().encode(json).length>limit)return false
+    slot.studioJSON=json
+    return true
+  }catch{return false}
+}
+
 export function start(require,srcDoc){
   const {createElement:h,useRef,useEffect,useState}=require('react')
   const key='dsh-music-together',kind='music-together'
@@ -27,15 +56,37 @@ export function start(require,srcDoc){
       if(!reply.ok)throw Error('exchange')
       return JSON.parse(reply.value)
     },sessions,kind))
-    function Panel({sessionId}){
-      return sessionId?h(Editor,{sessionId,key:sessionId}):null
+    function Panel({sessionId,useTabInfo}){
+      const {sidebar,panel,tab}=useTabInfo()
+      return sessionId?h(Editor,{sessionId,key:sessionId,sidebar,panel,tab}):null
     }
-    function Editor({sessionId}){
+    function Editor({sessionId,sidebar,panel,tab}){
       const iframe=useRef(null)
+      const toggleButton=useRef(null)
+      useEffect(()=>{
+        // A viewport resize can cover the live RC.2 composer without blurring it.
+        if(tab.visible&&sidebar.fullscreen&&!panel.isFloating&&document.activeElement?.matches('[data-composer-input]'))
+          toggleButton.current?.focus({preventScroll:true})
+      },[tab.visible,sidebar.fullscreen,panel.isFloating])
+      function toggle(){
+        const side=ctx.sidebarRight
+        const current=()=>!disposed&&!tab.signal.aborted&&side.mounted.getSnapshot()===sessionId
+        if(!current()||!side.isShowingIn(sessionId,tab.id)||panel.isFloating)return
+        if(!side.isFullscreen()){side.enterFullscreen();return}
+        const binding=ctx.get('sessions')?.binding(sessionId)
+        side.exitFullscreen()
+        // Let the host finish the layout commit before restoring its own caret.
+        requestAnimationFrame(()=>{
+          if(current()&&!side.isFullscreen()&&binding&&ctx.get('sessions')?.binding(sessionId)===binding)
+            ctx.get('conversation')?.input.for(binding.ctx).focus()
+        })
+      }
       const [label,setLabel]=useState('connecting')
       const [lang,setLang]=useState(language)
       useEffect(()=>ctx.locale.subscribe(()=>setLang(language())),[])
       const text=dictionary(lang)
+      const actions=workspace[lang]??workspace.en
+      const [draftError,setDraftError]=useState(false)
       const [retry,setRetry]=useState(null)
       const [epoch,setEpoch]=useState(0)
       useEffect(()=>{
@@ -59,6 +110,7 @@ export function start(require,srcDoc){
         return ()=>{cancelled=true;cleanup?.()}
       },[epoch,sessionId])
       function connect(slot){
+        setDraftError(!!slot.studioError)
         const warn=slot.uncertain
         const status=text=>setLabel(warn?"check":text)
         let closed=false,active=null,awaiting=null,ready=false,timeout
@@ -183,10 +235,14 @@ export function start(require,srcDoc){
           resolveDrain()
         }
         port1.onmessage=({data,ports})=>{
-          if(slot.receiver!==receiver)return
+          if(slot.receiver!==receiver||!data||typeof data!=='object')return
           if(data.draft)slot.draft=data.draft
+          if(Object.hasOwn(data,'studioDraft')){
+            slot.studioError=!cacheStudio(slot,data.studioDraft)
+            if(!closed)setDraftError(slot.studioError)
+          }
           if(data.final){finish(!!data.draft);return}
-          if(closed||data.draft||!iframe.current)return
+          if(closed||data.draft||Object.hasOwn(data,'studioDraft')||!iframe.current)return
           if(ready){
             if(data.id&&awaiting?.id===data.id)awaiting.done(data.result)
             return
@@ -196,7 +252,8 @@ export function start(require,srcDoc){
           iframe.current.inert=false
           watch()
         }
-        iframe.current.contentWindow.postMessage({kind:'music-together-port',draft:slot.draft},'*',[port2])
+        const studioDraft=slot.studioJSON?JSON.parse(slot.studioJSON):undefined
+        iframe.current.contentWindow.postMessage({kind:'music-together-port',draft:slot.draft,studioDraft},'*',[port2])
         return ()=>{
           closed=true;unsubscribe()
           receiver.closing=true
@@ -205,7 +262,11 @@ export function start(require,srcDoc){
         }
       }
       return h('div',{'data-music-together':'',style:{height:'100%',display:'flex',flexDirection:'column',minWidth:0}},
-        h('div',{role:'status',style:{padding:'5px 12px',fontSize:12,opacity:.8}},text[label],retry&&h('button',{type:'button',onClick:retry},text.retry)),
+        h('div',{style:{display:'flex',alignItems:'center',flexWrap:'wrap',gap:6,padding:'4px 8px',fontSize:12,overflowWrap:'anywhere'}},
+          h('div',{role:'status',style:{flex:'1 1 150px',minWidth:0,opacity:.85}},draftError?actions[2]:text[label],retry&&h('button',{type:'button',onClick:retry},text.retry)),
+          !panel.isFloating&&h('button',{ref:toggleButton,type:'button',onClick:toggle,'aria-expanded':sidebar.fullscreen,
+            style:{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:6,
+              padding:'5px 9px',cursor:'pointer',maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere'}},actions[sidebar.fullscreen?1:0])),
         h('iframe',{ref:iframe,title:text.title,sandbox:'allow-scripts allow-downloads',allow:'autoplay',srcDoc,
           onLoad:e=>{e.currentTarget.inert=true;setEpoch(n=>n+1)},style:{border:0,width:'100%',minHeight:0,flex:'1 1 auto'}}))
     }

@@ -19,10 +19,10 @@ export default class MusicTogether extends TypertRemoteService {
     })
     ctx.effect(()=>ctx.tools.register(defineTool({
       name:'music_score',host:'independent',
-      description:languages.map(lang=>dictionary(lang).tool).join(' ') +' copy: drums from/to 1..8. select/patch: [a,b) steps 0..128 + track. tempo: bpm 60..180. loop: enabled. export: format. variant: mode. Read after changes. Never claim to have heard audio.',
+      description:languages.map(lang=>dictionary(lang).tool).join(' ') +' read: recent=true for scoped note deltas by version and origin since opening (truncated or priorUnavailable means incomplete). Failure state is an observation, mode is the selected preview, playing indicates playback. Re-read before retry. copy: drums from/to 1..8. select/patch: [a,b) steps 0..128 + track. tempo: bpm 60..180. loop: enabled. export: format. variant: mode. Read after changes. studioRead alone (no other arguments): read-only studio summary, 1-based active track and optional local measurements (linear peak and RMS, stereo correlation). No studio writes. Other score operations apply to the legacy score only. Never claim to have heard audio.',
       parameters:{
-        op:{type:'string',required:true,enum:['open','close','loop','export','read','copy','tempo','undo','select','listen','stop','variant','adopt','patch']},
-        enabled:{type:'boolean'},format:{type:'string',enum:['json','wav','zip']},
+        op:{type:'string',required:true,enum:['open','close','loop','export','read','studioRead','copy','tempo','undo','select','listen','stop','variant','adopt','patch']},
+        recent:{type:'boolean'},enabled:{type:'boolean'},format:{type:'string',enum:['json','wav','zip']},
         view:{type:'string'},
         from:{...number},
         to:{...number},
@@ -41,12 +41,14 @@ export default class MusicTogether extends TypertRemoteService {
         const result=await this.hub.execute(session,args,{signal:exec.signal,request:exec.callId??exec.toolCallId})
         const t=dictionary(this.hub.panels.language(session)??lang)
         if(!result.ok){
-          const message=/播放|试听.*中断|音频/.test(result.error)?t.audioError:
-            /offline|closed|没有连接|未就绪/.test(result.error)?t.offline:
-            /过期|已变|已失效|切换|view|expired/.test(result.error)?t.stale:
-            /未确认|没有确认/.test(result.error)?t.check:t.invalid
-          return JSON.stringify({ok:false,error:message})
+          const reason=result.reason??(result.error==='expired'?'stale':'offline')
+          const message=['playbackFailed','startTimeout'].includes(reason)?t.audioError:
+            reason==='offline'?t.offline:reason==='editing'?t.busy:
+            ['stale','reopened','interrupted','cancelled'].includes(reason)?t.stale:
+            ['pending','unconfirmed'].includes(reason)?t.check:t.invalid
+          return JSON.stringify({ok:false,reason,error:message,state:result.state})
         }
+        if(args.op==='studioRead')return JSON.stringify(result)
         return JSON.stringify({...result,action:t[args.op],...(args.op==='export'?{notice:t.download}:{})})
       }
     })))

@@ -99,7 +99,7 @@ function chooseVariant(choice){
   }
   candidate=next;mode=choice;draw()
 }
-function adoptVariant(){
+function adoptVariant(origin='manual'){
   if(!candidate)throw Error('当前没有可采用的候选')
   const s=editor.read()
   const preserved=s.notes.filter(n=>(scope.track==='all'||M.group(n)===scope.track)&&
@@ -107,7 +107,7 @@ function adoptVariant(){
   const beforeById=new Map(s.notes.map(n=>[n.id,n]))
   const changed=candidate.add.map(after=>({before:beforeById.get(after.id),after}))
     .filter(({before,after})=>before.len!==after.len||before.vol!==after.vol)
-  editor.apply(candidate,scope)
+  editor.apply(candidate,scope,origin)
   return {adopted:mode,changed,preserved}
 }
 function updateMessage(result){

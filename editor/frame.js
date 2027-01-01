@@ -5,6 +5,8 @@
     window.removeEventListener('message',connect)
     const port=event.ports[0]
     const saved=event.data.draft
+    const studio=typeof StudioUI==='undefined'?null:StudioUI
+    studio?.connect(event.data.studioDraft,studioDraft=>port.postMessage({studioDraft}))
     try{
       if(saved){
         editor=M.resume(saved)
@@ -31,13 +33,13 @@
     const observer=new MutationObserver(checkpoint)
     for(const id of ['range','version'])observer.observe($(id),{childList:true})
     window.addEventListener('pagehide',()=>{
-      observer.disconnect()
+      observer.disconnect();studio?.stop()
       try{port.postMessage({final:true,draft:editor.checkpoint()})}
       catch{port.postMessage({final:true})}
     },{once:true})
     port.onmessage=async({data:{kind,id,input,expires,locale}})=>{
-      if(kind==='locale'){translate(locale);return}
-      if(kind==='hide'){cancelGesture();userStop();staged=null;return}
+      if(kind==='locale'){translate(locale);studio?.locale(locale);return}
+      if(kind==='hide'){cancelGesture();userStop();studio?.stop();staged=null;return}
       let result
       try{
         if(Date.now()>=expires)throw Error('Expired')
@@ -48,7 +50,9 @@
         }
         if(kind!=='run'||staged!==id)throw Error('Not prepared')
         staged=null
-        result=await musicDesk(input)
+        if(input?.op==='studioRead')result=studio?.inspect()??{ok:false,error:'Studio inactive'}
+        else if(studio?.active())result={ok:false,reason:'studioActive'}
+        else result=await musicDesk(input)
         checkpoint()
       }catch{result={ok:false,error:'编辑器未确认本次操作，请重新读取。'}}
       port.postMessage({id,result})

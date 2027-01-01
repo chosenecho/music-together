@@ -10,9 +10,10 @@ for(const lang of languages){
   const {title,description,tool}=dictionary(lang)
   writeFileSync('locale/'+lang+'.json',JSON.stringify({meta:{title,description},tool},null,2)+'\n')
 }
-const code=[read('messages.mjs').replaceAll('export ',''),...['engine','app','desk','frame'].map(id=>read('editor/'+id+'.js'))].join('\n;\n')
+const audioModule=['sound','analysis','processor'].map(id=>read('editor/'+id+'.js')).join('\n;\n')
+const code=['const studioModule='+JSON.stringify(audioModule),read('messages.mjs').replaceAll('export ',''),...['engine','app','project','media','sound','analysis','studio-text','studio','desk','frame'].map(id=>read('editor/'+id+'.js'))].join('\n;\n')
 const html=read('editor/index.html')
-  .replace('<link rel="stylesheet" href="style.css">',()=>`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:"><style>${read('editor/style.css')}</style>`)
+  .replace('<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">',()=>`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; media-src blob:"><style>${read('editor/style.css')}\n${read('editor/studio.css')}</style>`)
   .replace(/<script src=.*<\/script>/,()=>'<script>(()=>{\n'+code.replaceAll('</script','<\\/script')+'\n})()</script>')
 const {outputFiles}=await build({entryPoints:['client.mjs'],nodePaths:[modules],format:'iife',globalName:'MusicPanel',charset:'utf8',target:'es2022',platform:'browser',bundle:true,write:false,minify:true,legalComments:'inline'})
 writeFileSync('bundle.js',"window.__ModuleLoader__.load({id:'dsh-music-together',factory(require){\n"+outputFiles[0].text+"\nreturn MusicPanel.start(require,"+JSON.stringify(html)+")\n}})\n")

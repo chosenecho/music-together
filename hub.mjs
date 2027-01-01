@@ -1,10 +1,10 @@
 import {PanelQueue} from './panel.mjs'
 import {randomUUID} from 'node:crypto'
-import {project,covers} from './projection.mjs'
+import {project,projectStudio,projectFailure,covers} from './projection.mjs'
 
-const fail=error=>({ok:false,error})
+const fail=(error,reason='invalid')=>({ok:false,error,reason})
 const sidOk=id=>typeof id==='string' && id.trim().length>0 && id.length<192
-const fields={read:['track','from','to'],copy:['from','to','track'],tempo:['bpm'],undo:[],select:['a','b','track'],
+const fields={studioRead:[],read:['track','from','to','recent'],copy:['from','to','track'],tempo:['bpm'],undo:[],select:['a','b','track'],
   loop:['enabled'],export:['format'],listen:[],stop:[],variant:['mode'],adopt:[],patch:['a','b','track','remove','add']}
 const closed='当前会话没有连接音乐编辑器，请先打开右侧「一起音乐」。'
 const delay='操作未确认，请重新读取当前版本并核对，不要重复写入。'
@@ -21,7 +21,7 @@ export class MusicHub {
     if(this.entries.get(id)!==box)return
     this.entries.delete(id)
     box.waiter?.({closed:true})
-    box.pending?.finish(fail(delay))
+    box.pending?.finish(fail(delay,'unconfirmed'))
     box.views.clear()
   }
   sweep(){
@@ -64,7 +64,7 @@ export class MusicHub {
     // Only release arguments once the panel is ready. Cancellation before
     // this point always wins. After dispatch the outcome must be confirmed.
     if(kind==='decline'&&p.phase==='claimed'){
-      p.finish(fail('当前会话的编辑器未就绪，未执行操作。'))
+      p.finish(fail('当前会话的编辑器未就绪，未执行操作。','offline'))
       return {ok:true}
     }
     if(kind==='dispatch'&&p.phase==='claimed'){
@@ -73,18 +73,25 @@ export class MusicHub {
     }
     if(kind!=='answer'||p.phase!=='issued')return fail('没有可提交的指令')
     const result=msg.result
+    if(p.input.op==='studioRead'){
+      try{p.finish(projectStudio(result))}catch{
+        p.finish(fail('工作站未确认有效读数','unconfirmed'));return {ok:false}
+      }
+      return {ok:true}
+    }
     if(!result||result.ok!==true){
-      p.finish(fail(typeof result?.error==='string'?result.error.slice(0,300):'编辑器没有确认结果'))
+      try{p.finish(projectFailure(p.input,result,p.before,fields[p.input.op]))}
+      catch{p.finish(fail(delay,'unconfirmed'));return {ok:false}}
       return {ok:true}
     }
     if(!sidOk(result.instance)||!Number.isSafeInteger(result.version)||result.version<1||
         !Number.isSafeInteger(result.selectionRevision)||result.selectionRevision<0){
-      p.finish(fail('读数缺少版本或选区'));return {ok:false}
+      p.finish(fail('读数缺少版本或选区','unconfirmed'));return {ok:false}
     }
     if(p.input.op==='read'){
       let safe
       try{safe=project(p.input,result,null)}catch{
-        p.finish(fail('读取回执超出范围或内容不完整'));return {ok:false}
+        p.finish(fail('读取回执超出范围或内容不完整','unconfirmed'));return {ok:false}
       }
       const {version,selectionRevision,instance}=result
       const view=randomUUID().replaceAll('-','').slice(0,18)
@@ -94,9 +101,9 @@ export class MusicHub {
     }else{
       if(result.instance!==p.input.instance||result.version<p.input.version||
           result.selectionRevision<p.input.selectionRevision){
-        p.finish(fail('回执与打开的曲谱不一致，请重新核对'));return {ok:false}
+        p.finish(fail('回执与打开的曲谱不一致，请重新核对','unconfirmed'));return {ok:false}
       }
-      try{p.finish(project(p.input,result,p.before))}catch{p.finish(fail(delay));return {ok:false}}
+      try{p.finish(project(p.input,result,p.before))}catch{p.finish(fail(delay,'unconfirmed'));return {ok:false}}
     }
     return {ok:true}
   }
@@ -112,21 +119,24 @@ export class MusicHub {
     if(!sidOk(session)||typeof args?.op!=='string'||!Object.hasOwn(fields,args.op))return fail('缺少会话或不支持此操作')
     this.sweep()
     const box=this.entries.get(session)
-    if(!box)return fail(closed)
-    if(box.pending)return fail('有操作仍在进行，请稍后重新读取')
-    if(signal?.aborted)return fail('已停止')
+    if(!box)return fail(closed,'offline')
+    if(box.pending)return fail('有操作仍在进行，请稍后重新读取','pending')
+    if(signal?.aborted)return fail('已停止','cancelled')
     const {op,view,...parameters}=structuredClone(args)
     if(Object.keys(parameters).some(k=>parameters[k]!==undefined&&!fields[op].includes(k))||
-        (op==='read'&&view!==undefined))return fail('此操作包含不适用的参数')
+        ((op==='read'||op==='studioRead')&&view!==undefined))return fail('此操作包含不适用的参数')
     const id=randomUUID()
     let input,before
-    if(op==='read'){
+    if(op==='studioRead'){
       input={op}
-      for(const k of ['track','from','to'])if(parameters[k]!==undefined)input[k]=parameters[k]
+    }else if(op==='read'){
+      if(parameters.recent!==undefined&&typeof parameters.recent!=='boolean')return fail('参数无效')
+      input={op}
+      for(const k of ['track','from','to','recent'])if(parameters[k]!==undefined)input[k]=parameters[k]
     }else{
       if(view===undefined||view==='')return fail('缺少 view 参数。需要最近一次 read 回执里的 view 才能核对手改。')
       const evidence=box.views.get(view)
-      if(!evidence)return fail('读数已失效，请在当前会话重新读取曲谱')
+      if(!evidence)return fail('读数已失效，请在当前会话重新读取曲谱','stale')
       const {before:snapshot,...base}=evidence
       if(op==='adopt'&&(!snapshot.previewNotes||!covers(snapshot.range,snapshot.selection)))
         return fail('view 未覆盖完整变奏，请重读当前选段及全部相关声部')
@@ -142,7 +152,7 @@ export class MusicHub {
         signal?.removeEventListener('abort',abort)
         resolve(result)
       }
-      const abort=()=>finish(fail(delay))
+      const abort=()=>finish(fail(delay,'unconfirmed'))
       const timer=setTimeout(abort,this.timeoutMs)
       box.pending={input,before,id,phase:'queued',end:this.clock()+this.timeoutMs,finish}
       signal?.addEventListener('abort',abort,{once:true})

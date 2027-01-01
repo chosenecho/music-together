@@ -41,7 +41,12 @@
       "L2 前台控制的会话、取消与过期检查",
       "L2 变奏采用前拒绝小节或声部覆盖不足的读数，完整重读可采用",
       "L2 指针和键盘改选音符后拒绝旧删除请求",
-      "L2 手动循环使旧请求失效，继续播放并允许重读后采用"
+      "L2 手动循环使旧请求失效，继续播放并允许重读后采用",
+      "FACTS M1 两次擦除、拖移、模型撤销及越界过滤到工具文本",
+      "FACTS M1 版本与音符预算、虚假来源和历史反推校验",
+      "FACTS M2 失败现场、错误隔离、重开、未确认与工作站只读工具",
+      "FACTS M2 同版矛盾与虚假过期不转发，独立播放变化保留",
+      "FACTS M2 执行前明确拒绝与未知失败分开且不透传文本"
     ],
     "package.test.mjs": [
       "L0 身份、八语字段、占位符和安装入口",
@@ -49,6 +54,74 @@
       "L2 侧栏仅复用当前会话音乐页，收起时保留其他标签",
       "L2 首次打开先于监听，侧栏延迟挂载，换会话后不得补开",
       "L2 监听空隙只交给原窗口，超时和取消不得延后打开"
+    ],
+    "analysis.test.mjs": [
+      "A 本地双声道峰值、均方根、同反相与无信号",
+      "A 拒绝空、错位、非有限音频和无效采样率",
+      "A 工程摘要只含固定字段，未测量和静音分开",
+      "A 服务端拒绝伪造状态、超限轨道和异常测量",
+      "A studioRead 无参数、分会话、双重投影且不签发写凭据",
+      "A 拒绝旧谱回执、私有错误和取消后的迟到结果"
+    ],
+    "media.test.mjs": [
+      "I01 WAV mono, stereo, resampling and two-second cap",
+      "I02 WAV refuses partial frames, invalid sizes, unsupported formats and nonfinite samples",
+      "I03 SMF 1 conductor, eight tracks including empty, voices, drums, releases and final bar",
+      "I04 independent SMF 0 running status, velocity-zero release and quantization report",
+      "I05 malformed chunks, unsupported performance events and ambiguous notes fail atomically"
+    ],
+    "native.test.mjs": [
+      "N 私有管道握手绑定子进程、会话、代次、动作与音频规格，拒绝重放",
+      "N 冻结独立保存音频，依赖、自动化、区间和音频变化均阻止完整导出",
+      "N 缺失、许可失败、超时或崩溃时保留参数，有冻结只回放一次，无冻结显式静音",
+      "N 手动重连核对设备和状态，旧试听不能确认，恢复前维持冻结"
+    ],
+    "project.test.mjs": [
+      "studio migration preserves all wind-1 cells, velocities and per-track order without changing the original",
+      "studio checkpoint reopens at last complete revision and failed transactions leave redo intact",
+      "studio rejects non-JSON fields, sparse arrays, accessors and oversize projects",
+      "studio sample budgets apply per track and across tracks with independent data",
+      "studio blank and 32-bar arrangements are independent, extensible and have two distinct refrains",
+      "studio copying replaces only destination notes, including internal ties, as one undoable edit",
+      "studio rejects crossings at all four edges, overlapping ranges and excess copies without partial changes",
+      "studio migration accepts legacy editor reads and drops transient editor bindings",
+      "studio mixer history isolates sample edits across reorder, undo, redo and the history limit",
+      "studio optional mixer fields preserve absence, numeric endpoints and history",
+      "studio drum samples take all MIDI pitches until detached",
+      "studio UTF-8 snapshot limit includes JSON escaping and the committed revision"
+    ],
+    "sound.test.mjs": [
+      "S 绝对帧取整、采样根音与移调、工程快照隔离",
+      "S 六音色和鼓组的波形不只是电平变化，力度、起音和释放可测",
+      "S 分块、独立实例、混响、鼓噪声及手动接管曲线逐帧可复现",
+      "S 自动化按 Hz 插值，低通、共振、失真与节拍延迟及空间返回生效",
+      "S 平滑推子、独听静音优先级、音色切换与错误原子性",
+      "S WAV 回读整曲忽略临时独听、保留静音，逐帧匹配立体声 PCM16 与有限尾音",
+      "S 拒绝超限或损坏的输入，极限增益与共振输出保持有限",
+      "S 首帧前静音无泄漏，超长密集导出在分配 WAV 前失败",
+      "S2 缺省值、实时参数范围与首帧设置等价于工程参数",
+      "S2 低架选择性、压缩关闭与播放中的平滑过渡",
+      "S2 LFO 叠加到曲线上，速率和深度可在播放中改变，异步与同步 WAV 字节相同",
+      "S2 异步取消拒绝返回残缺文件，进度回调错误透传",
+      "S2 手动接管后从当前帧恢复曲线，拒绝非法替换并隔离调用方修改",
+      "S2 播放中单调 LFO 速率保持相位连续并改变后续周期"
+    ],
+    "studio.test.mjs": [
+      "G1 八种界面语言、工作站构建与固定音频模块一致",
+      "G1 处理器 128 帧输出逐样本匹配离线引擎，实时写入与释放后恢复曲线",
+      "G1 非整块循环不丢起始音，停止循环保留尾音，错误参数使节点终止",
+      "G1 示例 655 音符经多轨 MIDI 往返保持位置、音高、力度和时值",
+      "G1 松手晚于自然结束，保留录写点与原曲线起点 · AudioWorklet",
+      "G1 松手晚于自然结束，保留录写点与原曲线起点 · ScriptProcessor",
+      "FACTS M3 主输出帧范围、实时版本、旧回调与停止 · AudioWorklet",
+      "FACTS M3 主输出帧范围、实时版本、旧回调与停止 · ScriptProcessor",
+      "FACTS M3 启动等待期间推子归零，松手后实测静音 · AudioWorklet",
+      "FACTS M3 启动等待期间推子归零，松手后实测静音 · ScriptProcessor"
+    ],
+    "workspace.test.mjs": [
+      "L2 工作区八语、原生全屏与延迟焦点只属于前台会话",
+      "L2 工作区草稿与旧谱独立，等待 pagehide 并隔离会话和过期端口",
+      "L2 工作区按 UTF-8 限制 8 MiB，拒绝越界与非 JSON 且保留上次草稿"
     ]
   }
 }

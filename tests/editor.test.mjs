@@ -833,3 +833,168 @@ test('L2 手动循环使旧请求失效，继续播放并允许重读后采用',
   assert.equal((await call(cmd(before,'adopt'))).ok,false)
   assert.equal((await send('adopt')).adopted,'B')
 })
+
+import {registerHooks} from 'node:module'
+import {project as projectScore} from '../projection.mjs'
+async function factsTool(t){
+  // Substitute only host registration. Execute the installed tool, mailbox and editor.
+  const modules={
+    '@deepseek-ai/cordis':"export const Service={init:'init'}",
+    '@deepseek-ai/dsh-tools':'export const defineTool=x=>x',
+    '@deepseek-ai/dsh-typert-protocol':'export class TypertRemoteService{constructor(ctx){this.ctx=ctx}};export const Remote=()=>()=>{},principalOf=()=>null'
+  }
+  const hooks=registerHooks({resolve(name,ctx,next){
+    return Object.hasOwn(modules,name)?{url:'data:text/javascript,'+encodeURIComponent(modules[name]),shortCircuit:true}:next(name,ctx)
+  }})
+  const {default:Plugin}=await import('../index.mjs').finally(()=>hooks.deregister())
+  let tool
+  const plugin=new Plugin({effect:f=>f(),tools:{register:x=>{tool=x}}})
+  await plugin.init()
+  t.after(()=>plugin.hub.dispose())
+  const send=async(kind,fields)=>JSON.parse(await plugin.exchange(JSON.stringify({session:'s',owner:'panel',kind,...fields})))
+  await send('join')
+  const h=deskHarness()
+  async function ask(args,transform=x=>x){
+    const answer=tool.execute(args,{agent:{session:{id:'s'}}})
+    const {id}=await send('poll')
+    await send('claim',{id})
+    const {input}=await send('dispatch',{id})
+    if(transform===null)await send('leave')
+    else await send('answer',{id,result:transform(await h.call(input))})
+    return JSON.parse(tool.output.render(null,await answer)[0].text)
+  }
+  return {...h,ask}
+}
+test('FACTS M1 两次擦除、拖移、模型撤销及越界过滤到工具文本',async t=>{
+  const {run,ask,read}=await factsTool(t)
+  const query={op:'read',from:1,track:'drums',recent:true}
+  const [a,b,c]=atBar(await read(),0)
+  run('for(const n of editor.read().notes.filter(n=>n.row===8).slice(0,2))patch([n.id],[])')
+  run('const hit=editor.read().notes.find(n=>n.row===8);patch([hit.id],[{...hit,at:5}])')
+  const r=await ask(query)
+  assert.deepEqual(r.recent.edits.map(e=>[e.origin,e.version,e.removed[0].id,e.added[0]?.at]),
+    [['manual',2,a.id,undefined],['manual',3,b.id,undefined],['manual',4,c.id,5]])
+  assert.equal((await ask({op:'undo',view:r.view})).ok,true)
+  const undo=(await ask(query)).recent.edits.at(-1)
+  assert.equal(undo.origin,'model')
+  assert.deepEqual(undo.added,[c])
+  assert.equal(undo.removed[0].at,5)
+  run('patch([hit.id],[{...hit,at:17}])')
+  const partial=await ask(query)
+  assert.deepEqual(partial.recent.edits.at(-1).added,[])
+  assert.deepEqual((await ask({...query,track:'melody'})).recent.edits,[])
+  assert.equal((await ask({op:'read'})).recent,undefined)
+  const bad=await ask(query,x=>{x.recent.edits[0].removed[0].at=72;return x})
+  assert.equal(bad.ok,false)
+  run('editor=M.resume(editor.checkpoint())')
+  assert.deepEqual((await ask(query)).recent,{sinceVersion:6,priorUnavailable:true,truncated:false,edits:[]})
+  run('editor=M.editor(M.demo())')
+  assert.deepEqual((await ask(query)).recent.edits,[])
+})
+test('FACTS M1 版本与音符预算、虚假来源和历史反推校验',async()=>{
+  const {run,read}=deskHarness(),q={op:'read',recent:true}
+  run('patch(editor.read().notes.map(n=>n.id),[])')
+  const big=await read({recent:true})
+  assert.equal(big.recent.truncated,true)
+  assert.deepEqual(big.recent.edits,[])
+  run('for(let i=0;i<18;i++)patch([],[{id:"n"+i,at:i,row:0,len:1,vol:70}])')
+  const full=await read({recent:true})
+  assert.equal(projectScore(q,full).recent.edits.length,16)
+  assert.equal(full.recent.truncated,true)
+  full.recent.edits[0].origin='other'
+  assert.throws(()=>projectScore(q,full))
+  full.recent.edits[0].origin='manual'
+  full.recent.edits[0].added[0].vol=12
+  assert.throws(()=>projectScore(q,full))
+})
+test('FACTS M2 失败现场、错误隔离、重开、未确认与工作站只读工具',async t=>{
+  const {ask,run}=await factsTool(t)
+  const first=await ask({op:'read'})
+  run("audio=new AudioContext();audio.resume=()=>Promise.reject(Error('private'))")
+  const failed=await ask({op:'variant',mode:'A',view:first.view},x=>({...x,error:'private',notes:['private'],view:'private'}))
+  assert.equal(failed.ok,false)
+  assert.equal(failed.reason,'playbackFailed')
+  assert.equal(failed.state.mode,'A')
+  assert.equal(failed.state.playing,false)
+  assert.equal(failed.state.playhead,null)
+  assert.equal(failed.state.selectionRevision,first.selectionRevision+1)
+  assert.equal(failed.state.version,first.version)
+  assert.doesNotMatch(JSON.stringify(failed),/private|instance|notes|view/)
+  const next=await ask({op:'read'})
+  const mismatch=await ask({op:'variant',mode:'B',view:next.view},x=>({...x,mode:'original'}))
+  assert.equal(mismatch.reason,'unconfirmed')
+  assert.equal(mismatch.state,undefined)
+  const stale=await ask({op:'listen',view:first.view})
+  assert.equal(stale.reason,'stale')
+  assert.equal(stale.state.mode,'B')
+  const forged=await ask({op:'listen',view:first.view},x=>({...x,reason:'private'}))
+  assert.equal(forged.reason,'unconfirmed')
+  assert.equal(forged.state,undefined)
+  const before=await ask({op:'read'})
+  run('audio.resume=async()=>{change(()=>editor.tempo(97))}')
+  const interrupted=await ask({op:'listen',view:before.view})
+  assert.equal(interrupted.reason,'interrupted')
+  assert.equal(interrupted.state.bpm,97)
+  assert.equal(interrupted.state.mode,'original')
+  assert.equal(interrupted.state.playing,false)
+  run('editor=M.editor(M.demo())')
+  const reopened=await ask({op:'listen',view:first.view})
+  assert.equal(reopened.reason,'reopened')
+  assert.equal(reopened.state,undefined)
+  const {default:A}=await import('../editor/analysis.js')
+  const pcm=Float32Array.of(1,0)
+  const summary=A.inspect({format:'studio-1',version:3,bpm:120,bars:1,tracks:[
+    {voice:'pluck',notes:[],automation:[],mute:false,solo:false,id:'private'}]},'private',A.block(pcm,pcm,3,50))
+  assert.deepEqual(await ask({op:'studioRead'},()=>({...summary,view:'private'})),summary)
+  const lost=await ask({op:'read'},null)
+  assert.equal(lost.reason,'unconfirmed')
+  assert.equal(lost.state,undefined)
+})
+
+test('FACTS M2 同版矛盾与虚假过期不转发，独立播放变化保留',async t=>{
+  const {ask,run}=await factsTool(t)
+  const {view}=await ask({op:'read'})
+  assert.ok((await ask({op:'listen',view})).ok)
+  run('gesture={pointer:1}')
+  const request={op:'listen',view}
+  const busy=await ask(request)
+  assert.equal(busy.reason,'editing')
+  assert.equal(busy.state.playing,true)
+  for(const change of [{version:2},{selectionRevision:1},{reason:'invalid'},{bpm:179},{mode:'B'},{canUndo:true},{selection:{a:0,b:1,track:'all'}},{reason:'stale'}]){
+    const result=await ask(request,x=>({...x,...change}))
+    assert.equal(result.reason,'unconfirmed',JSON.stringify(change))
+    assert.ok(!('state' in result))
+  }
+  run('gesture=null;change(()=>editor.tempo(97))')
+  const stale=await ask(request)
+  assert.equal(stale.reason,'stale')
+  assert.equal(stale.state.bpm,97)
+})
+test('FACTS M2 执行前明确拒绝与未知失败分开且不透传文本',async t=>{
+  const {ask}=await factsTool(t)
+  const {view}=await ask({op:'read'})
+  const broken=await ask({op:'read',recent:true},x=>({...x,recent:null}))
+  assert.equal(broken.reason,'unconfirmed')
+  assert.ok(!('state' in broken))
+  const lost=await ask({op:'tempo',view,bpm:98},({selectionRevision,...x})=>x)
+  assert.equal(lost.reason,'unconfirmed')
+  assert.ok(!('state' in lost))
+  const current=await ask({op:'read'})
+  assert.equal(current.bpm,98)
+  assert.equal(current.version,2)
+  for(const args of [{op:'read',from:9},{op:'variant',view:current.view},
+    {op:'copy',view:current.view,track:'drums',from:1,to:1},
+    ...[2,0].map(at=>({op:'patch',view:current.view,a:0,b:1,track:'all',remove:[],add:[{at,len:2,row:3,vol:70}]})),
+    {op:'tempo',view:current.view,bpm:181},{op:'select',view:current.view,a:0,b:129,track:'all'}]){
+    const result=await ask(args,x=>({...x,error:'private'}))
+    assert.equal(result.reason,'invalid')
+    assert.ok(!('state' in result))
+    assert.doesNotMatch(JSON.stringify(result),/private/)
+  }
+  for(const args of [{op:'read'},{op:'variant',view:current.view,mode:'A'}]){
+    const result=await ask(args,()=>({ok:false,reason:'invalid',error:'private'}))
+    assert.equal(result.reason,'unconfirmed')
+    assert.ok(!('state' in result))
+    assert.doesNotMatch(JSON.stringify(result),/private/)
+  }
+})
