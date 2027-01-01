@@ -1,0 +1,59 @@
+*{box-sizing:border-box}
+:root{--green:#185645;--mint:#98dec0;--ink:#1d3431;--line:#dce2dc;--h:clamp(24px,3.7vh,40px)}
+body{margin:0;background:#f1f3ed;color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft Yahei",sans-serif}
+main{max-width:1240px;margin:auto;padding:12px 3vw}
+header,section,footer,section>div,header>div,label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,section,footer{justify-content:space-between;padding:12px 0}
+header{border-bottom:1px solid #d6dbd4}.brand{font-size:17px;font-weight:700}
+button,select,input{font:inherit;color:inherit;accent-color:var(--green)}
+button,select,input[type=number]{border:1px solid #d3dad3;background:#fff;padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:550}
+button:hover:enabled{box-shadow:0 0 0 2px #779d8f66}
+button:disabled{opacity:.46;cursor:default}
+.ink{background:var(--ink);color:white;border-color:transparent}.green,[aria-pressed=true]{color:white;background:var(--green);border-color:transparent}
+h1{font-size:28px;margin:0;letter-spacing:.08em}
+small,footer,#version{color:#576862;font-size:12px}
+#clock{font:600 17px monospace;min-width:80px;text-align:center}
+#tempo{width:68px;padding:6px}
+#overview{display:grid;grid-template-columns:repeat(8,1fr);border-radius:12px;overflow:hidden;background:#182e2b;gap:2px;padding:6px}
+#overview button{position:relative;color:#c2dace;background:#253e39;border:1px solid transparent;border-radius:6px;padding:5px 4px;min-width:0;text-align:left;font:11px monospace}
+#overview .active{background:#38584f;border-color:#a0dab7}
+#overview svg{width:100%;height:48px;display:block}
+#overview .playing{color:#e5ff85;box-shadow:inset 0 -3px #dbf67f}
+.controls button,.edit button{padding:5px 10px}
+.roll{display:flex;border-radius:12px;overflow:hidden;background:white;border:1px solid var(--line)}
+#labels{flex:none;background:#f9faf6;text-align:center;min-width:62px;font:12px/var(--h) monospace}
+#labels div{height:var(--h);border-bottom:1px solid #e6ebe6}
+#labels div:nth-last-child(-n+3){color:#a94d21;background:#fff5e9}
+.scroll{overflow:auto;flex:1;min-width:0;scrollbar-width:thin}
+#grid{position:relative;min-width:630px;user-select:none}
+#ruler,#notes button{touch-action:none}
+#pan{display:none}
+@media(max-width:760px){
+  #pan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:6px}
+  #pan button{font-size:12px;padding:8px 0}
+  .roll #grid{min-width:896px}
+  .roll{--h:32px}
+}
+#ruler{height:var(--h);display:grid;grid-template-columns:repeat(32,1fr);font:12px/var(--h) monospace;cursor:ew-resize;background:#e5eae3}
+#ruler span{padding-left:2px;border-left:1px solid #d4dbd5}
+#ruler .in{background:#c5e7d6;color:#164a3a}
+#notes{position:relative;height:calc(var(--h)*11);cursor:crosshair;background:linear-gradient(90deg,#c9d4ce 1px,transparent 1px) 0 0/12.5% 100%,linear-gradient(90deg,#e6ebe6 1px,transparent 1px) 0 0/3.125% 100%,linear-gradient(#e6ebe6 1px,transparent 1px) 0 0/100% var(--h),linear-gradient(#fff 72.727%,#fffbf6 72.727%)}
+#notes button{position:absolute;height:calc(var(--h) - 6px);border:0;border-radius:5px;padding:0;cursor:grab;box-shadow:inset 3px 0 #0002}
+#notes button.sel{outline:2px solid #143f36;outline-offset:1px;z-index:1}
+#head{pointer-events:none;position:absolute;top:0;bottom:0;width:2px;background:#e15225;display:none;z-index:3}
+#level{width:24px}#vol{width:95px}
+.compare{background:#e2e9df;border-radius:12px;padding:14px}
+footer{gap:5px}
+@media(max-width:480px){header>div:last-child{display:grid;width:100%;grid-template-columns:1fr 1fr}}
+@media(max-width:740px){main{padding:8px}button{padding:7px}header,section{padding:8px 0}#labels{min-width:46px}.compare{padding:8px}#overview svg{height:32px}#overview{padding:3px}#overview button{padding:3px 1px}#vol{width:70px}.edit label{gap:3px}#grid{min-width:640px}}
+button{overflow-wrap:anywhere;min-width:0}
+dialog{max-width:90%;border:1px solid var(--line);border-radius:10px;color:inherit;background:inherit}
+dialog::backdrop{background:#0006}
+@media(prefers-color-scheme:dark){
+  :root{--green:#21674f;--line:#42544e;--ink:#ebf4ef}
+  body,dialog{background:#18201e}
+  button,select,input[type=number],.compare,#labels,#ruler,.ink{background:#293832;border-color:#50665d}
+  small,footer,#version{color:#bbcdc5}
+  #labels div:nth-last-child(-n+3){color:#ffc8a6;background:#362c29}
+  #notes{filter:invert(.84) hue-rotate(180deg)}
+}

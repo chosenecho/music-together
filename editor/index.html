@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Music</title>
+<link rel="stylesheet" href="style.css"></head><body>
+<main>
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#185645"/><path d="M7 15v4m6-10v15m6-18v15m6-9v5" stroke="#dbfca1" stroke-width="3" stroke-linecap="round"/></svg><span data-i="title"></span></div>
+<div><button id="open"><span data-i="open"></span></button><input type="file" id="file" hidden accept=".json"><button id="save"><span data-i="save"></span></button><button id="wav" class="ink"><span data-i="export"></span></button><button id="bundle"><span data-i="zip"></span></button></div></header>
+<section class="transport"><div><h1><span data-i="song"></span></h1><span id="version"></span></div>
+<div><button id="play" class="green"><span data-i="listen"></span></button><button id="loop" aria-pressed="false"><span data-i="loop"></span></button><output id="clock">01 . 01</output></div>
+<div><label><span data-i="tempo"></span><input type="number" min="60" max="180" id="tempo" data-label="tempo"> BPM</label><button id="undo"><span data-i="undo"></span></button></div></section>
+<div id="overview" data-label="bar"></div>
+<section class="controls"><div><strong id="range"></strong><button id="full"><span data-i="all"></span></button></div>
+<div id="solo"><button data-track="all"><span data-i="ensemble"></span></button><button data-track="melody"><span data-i="melody"></span></button><button data-track="drums"><span data-i="drums"></span></button></div></section>
+<nav id="pan" data-label="select"></nav>
+<div class="roll"><div id="labels"></div><div class="scroll"><div id="grid">
+<div id="ruler" data-label="select"></div><div id="notes"></div><div id="head"></div></div></div></div>
+<section class="edit"><div><strong id="picked"><span data-i="none"></span></strong><label><span data-i="length"></span><select id="len"></select></label><label><span data-i="vol"></span><input id="vol" type="range" min="1" max="100"><output id="level"></output></label><button id="del"><span data-i="del"></span></button></div>
+<small><span data-i="hint"></span></small></section>
+<section class="compare"><div><strong><span data-i="variant"></span></strong><button data-mode=""><span data-i="original"></span></button><button data-mode="A">A　<span><span data-i="soft"></span></span></button><button data-mode="B">B　<span><span data-i="pulse"></span></span></button><button id="take" class="green"><span data-i="adopt"></span></button></div><small><span data-i="whole"></span></small></section>
+<footer><span id="status" role="status"><span data-i="check"></span></span><div><select id="from"></select> → <select id="to"></select> <button id="copy"><span data-i="copy"></span></button></div><span>4 / 4　·　♩ = 4　·　48 kHz</span></footer>
+<dialog id="replace"><div><p data-i="replace"></p><button value="cancel" data-i="cancel"></button> <button value="open" data-i="open"></button></div></dialog></main><script src="engine.js"></script><script src="app.js"></script></body></html>
