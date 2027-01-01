@@ -64,7 +64,7 @@ const StudioUI=(()=>{
     if(active()){cancel();if(!exportJob)drawStudio()}
   }
   function inspect(){
-    if(!active())return {ok:false,error:'Studio inactive'}
+    if(!active())return {ok:false,reason:score.hidden?'studioUnavailable':'scoreActive'}
     return StudioAnalysis.inspect(project,current().id,measurement)
   }
   function edit(action,realtime=false){

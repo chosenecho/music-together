@@ -8,6 +8,9 @@ connected|已连接当前会话，离开前请保存|Connected. Save before leav
 offline|请打开当前会话的音乐面板并检查连接|Open the music panel in this session and check the connection.|このセッションの音楽パネルを開き、接続を確認してください。|Abre el panel musical de esta sesión y revisa la conexión.|Ouvrez le panneau de musique de cette session et vérifiez la connexion.|Musikfenster dieser Sitzung öffnen und Verbindung prüfen.|Откройте панель музыки в этой сессии и проверьте соединение.|Abra o painel de música desta sessão e verifique a conexão.
 occupied|已有音乐面板|Panel already open|パネルは開いています|Panel ya abierto|Panneau déjà ouvert|Bereits geöffnet|Панель уже открыта|Painel já aberto
 retry|重连|Reconnect|再接続|Reconectar|Reconnecter|Neu verbinden|Переподключить|Reconectar
+scoreActive|当前是短曲页，工作站未打开。|The score is active. The studio is closed.|楽譜を表示中です。スタジオは閉じています。|La partitura está activa. El estudio está cerrado.|La partition est active. Le studio est fermé.|Die Partitur ist aktiv. Das Studio ist geschlossen.|Открыта партитура. Студия закрыта.|A partitura está ativa. O estúdio está fechado.
+studioUnavailable|当前没有可读取的工作站。|No studio is available to read.|読み取れるスタジオがありません。|No hay un estudio disponible para leer.|Aucun studio accessible en lecture.|Kein Studio zum Auslesen verfügbar.|Нет доступной для чтения студии.|Nenhum estúdio disponível para leitura.
+studioUnconfirmed|未能确认工作站读数。|Studio reading unconfirmed.|スタジオの読み取りを確認できません。|Lectura del estudio sin confirmar.|Lecture du studio non confirmée.|Studioabfrage nicht bestätigt.|Данные студии не подтверждены.|Leitura do estúdio não confirmada.
 check|操作未确认，请核对当前曲谱|Unconfirmed. Check the score.|未確認です。楽譜を確認してください。|Sin confirmar. Revisa la partitura.|Non confirmé. Vérifiez la partition.|Unbestätigt. Noten prüfen.|Нет подтверждения. Проверьте ноты.|Sem confirmação. Confira a partitura.
 open|打开|Open|開く|Abrir|Ouvrir|Öffnen|Открыть|Abrir
 close|收起|Hide|隠す|Ocultar|Masquer|Ausblenden|Скрыть|Ocultar

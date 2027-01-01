@@ -2,7 +2,7 @@
 
 [产品需求](PRD.md) · [工作区](ui-design.md) · [验证与并行分工](coverage.md) · [0.1.0 架构](score-architecture.md)
 
-本文定义目标契约。0.2.0 保留短曲合成器和 `music_score`，多轨工作站试用范围见覆盖表。完整的存储、权限和引擎设计尚未全部实现。先验证最难替换的边界，再决定库、进程实现和发布平台。
+本文定义目标契约。0.2.1 保留短曲合成器和 `music_score`，多轨工作站试用范围见覆盖表。完整的存储、权限和引擎设计尚未全部实现。先验证最难替换的边界，再决定库、进程实现和发布平台。
 
 ## 1. 组件和所有权
 
@@ -141,6 +141,14 @@ RC.2 对照点为 `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/service.t
 
 ## 本地工作站只读投影
 
+studioRead 只读已打开的工作站。短曲页返回 scoreActive，工作站组件不可用返回 studioUnavailable。服务端仅接受这两种严格的 {ok:false,reason} 拒绝，不带现场或 view。断线未连接为 offline，损坏或超时为 unconfirmed，均不推断页面、不重放。短曲 read 独立签发 view，原写入校验不变。
+
 回退和 AudioWorklet 都在渲染处记录主输出立体声块，使用工程时间线 48 kHz 的半开帧区间，不拼接跨循环的块。峰值为线性采样绝对值最大值，RMS 为双声道联合线性均方根，相关性为无量纲归一化左右声道内积，零能量时为空。实时修改后按音频线程实际应用的版本及同步序号核对，忽略迟到消息。停止、换工程、比较播放和未提交的参数手势不能提供当前测量。服务端复核范围、版本和固定元数据，不传样本、路径或写凭据，audioHeard 固定为 false。
 
 启动等待音频上下文或模块时可能错过推子输入。松手提交时比对运行快照与最终参数，补发缺失值，已有实时更新不重复发送。参数或自动化曲线生效后才同步版本和序号。
+
+## 八小节 music_score 的参数与计数
+
+工具定义逐项列出字段。open、close、studioRead 只传 op，read 可选 from、to、track、recent，以上均不接收 view。其余操作必须带 read 返回的 view，例如 tempo 仅收 op、view、bpm。服务端分发前检查字段，invalid 可附固定字段名组成的 missing、allowed 和多传标志 unexpected，不回显未知键或传入值。保留手势、视图覆盖和版本复核，不补参数或重放。
+
+read 的 range 按实际读取的 [a,b) 格及 track 返回。服务端从校验过的正式 notes 计算 counts，total 为相交音数，melody、drums 为其中各声部音数，onsets 为区间内起音数，carriedIn 为左侧延入数。每音只计一次，右侧延出仍保留 crossing.right。选区、候选和历史不参与合计，未读声部不能据此断言为空。

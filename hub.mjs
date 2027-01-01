@@ -4,8 +4,24 @@ import {project,projectStudio,projectFailure,covers} from './projection.mjs'
 
 const fail=(error,reason='invalid')=>({ok:false,error,reason})
 const sidOk=id=>typeof id==='string' && id.trim().length>0 && id.length<192
-const fields={studioRead:[],read:['track','from','to','recent'],copy:['from','to','track'],tempo:['bpm'],undo:[],select:['a','b','track'],
+const fields={open:[],close:[],studioRead:[],read:['from','to','track','recent'],copy:['from','to','track'],tempo:['bpm'],undo:[],select:['a','b','track'],
   loop:['enabled'],export:['format'],listen:[],stop:[],variant:['mode'],adopt:[],patch:['a','b','track','remove','add']}
+const needsView=op=>!['open','close','studioRead','read'].includes(op)
+export const operations=Object.keys(fields)
+export const signatures=operations.map(op=>{
+  const names=fields[op].map(k=>op==='read'?k+'?':k)
+  if(needsView(op))names.unshift('view')
+  return op+'('+names.join(',')+')'
+}).join(' ')
+
+function fieldError(args){
+  const {op}=args
+  const allowed=['op',...(needsView(op)?['view']:[]),...fields[op]]
+  const missing=op==='read'?[]:allowed.filter(k=>!Object.hasOwn(args,k)||args[k]===undefined||
+    (k==='view'&&(typeof args.view!=='string'||!args.view.trim())))
+  const unexpected=Object.keys(args).some(k=>args[k]!==undefined&&!allowed.includes(k))
+  if(missing.length||unexpected)return {...fail('操作字段不符合要求'),allowed,missing,unexpected}
+}
 const closed='当前会话没有连接音乐编辑器，请先打开右侧「一起音乐」。'
 const delay='操作未确认，请重新读取当前版本并核对，不要重复写入。'
 
@@ -74,6 +90,11 @@ export class MusicHub {
     if(kind!=='answer'||p.phase!=='issued')return fail('没有可提交的指令')
     const result=msg.result
     if(p.input.op==='studioRead'){
+      if(result?.ok===false&&['scoreActive','studioUnavailable'].includes(result.reason)&&
+          Object.keys(result).length===2){
+        p.finish({ok:false,reason:result.reason})
+        return {ok:true}
+      }
       try{p.finish(projectStudio(result))}catch{
         p.finish(fail('工作站未确认有效读数','unconfirmed'));return {ok:false}
       }
@@ -114,17 +135,17 @@ export class MusicHub {
     box.waiter({id:p.id})
   }
   async execute(session,args,{signal,request}={}){
-    if(sidOk(session)&&['open','close'].includes(args?.op)&&Object.keys(args).every(k=>k==='op'||args[k]===undefined))
-      return this.panels.request(session,args.op,signal)
-    if(!sidOk(session)||typeof args?.op!=='string'||!Object.hasOwn(fields,args.op))return fail('缺少会话或不支持此操作')
+    if(!sidOk(session))return fail(closed,'offline')
+    if(typeof args?.op!=='string'||!Object.hasOwn(fields,args.op))return fail('缺少或不支持此操作')
+    const invalid=fieldError(args)
+    if(invalid)return invalid
+    if(args.op==='open'||args.op==='close')return this.panels.request(session,args.op,signal)
     this.sweep()
     const box=this.entries.get(session)
     if(!box)return fail(closed,'offline')
     if(box.pending)return fail('有操作仍在进行，请稍后重新读取','pending')
     if(signal?.aborted)return fail('已停止','cancelled')
     const {op,view,...parameters}=structuredClone(args)
-    if(Object.keys(parameters).some(k=>parameters[k]!==undefined&&!fields[op].includes(k))||
-        ((op==='read'||op==='studioRead')&&view!==undefined))return fail('此操作包含不适用的参数')
     const id=randomUUID()
     let input,before
     if(op==='studioRead'){
@@ -132,9 +153,8 @@ export class MusicHub {
     }else if(op==='read'){
       if(parameters.recent!==undefined&&typeof parameters.recent!=='boolean')return fail('参数无效')
       input={op}
-      for(const k of ['track','from','to','recent'])if(parameters[k]!==undefined)input[k]=parameters[k]
+      for(const k of fields[op])if(parameters[k]!==undefined)input[k]=parameters[k]
     }else{
-      if(view===undefined||view==='')return fail('缺少 view 参数。需要最近一次 read 回执里的 view 才能核对手改。')
       const evidence=box.views.get(view)
       if(!evidence)return fail('读数已失效，请在当前会话重新读取曲谱','stale')
       const {before:snapshot,...base}=evidence

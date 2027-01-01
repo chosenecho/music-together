@@ -2,7 +2,7 @@ import {Service} from '@deepseek-ai/cordis'
 import {TypertRemoteService,Remote,principalOf} from '@deepseek-ai/dsh-typert-protocol'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {dictionary,languages} from './messages.mjs'
-import {MusicHub} from './hub.mjs'
+import {MusicHub,operations,signatures} from './hub.mjs'
 
 const number={type:'number'},requiredNumber={...number,required:true}
 export default class MusicTogether extends TypertRemoteService {
@@ -19,11 +19,17 @@ export default class MusicTogether extends TypertRemoteService {
     })
     ctx.effect(()=>ctx.tools.register(defineTool({
       name:'music_score',host:'independent',
-      description:languages.map(lang=>dictionary(lang).tool).join(' ') +' read: recent=true for scoped note deltas by version and origin since opening (truncated or priorUnavailable means incomplete). Failure state is an observation, mode is the selected preview, playing indicates playback. Re-read before retry. copy: drums from/to 1..8. select/patch: [a,b) steps 0..128 + track. tempo: bpm 60..180. loop: enabled. export: format. variant: mode. Read after changes. studioRead alone (no other arguments): read-only studio summary, 1-based active track and optional local measurements (linear peak and RMS, stereo correlation). No studio writes. Other score operations apply to the legacy score only. Never claim to have heard audio.',
+      description:languages.map(lang=>dictionary(lang).tool).join(' ')+
+        ' Exact fields after op (? optional, no extras): '+signatures+
+        '. read never takes view. Use its returned view for every score action including tempo. Re-read the score after changes or uncertain score writes, never replay blindly.'+
+        ' read defaults to selection. from/to inclusive bars 1..8 (one means that bar), track defaults to selected track. counts for committed notes intersecting range [a,b) on range.track only: total=melody+drums=onsets+carriedIn. crossing lists boundary IDs.'+
+        ' recent=true: scoped note deltas by version and origin since opening (truncated or priorUnavailable means incomplete). Failure state is an observation. mode selects preview, playing indicates playback.'+
+        ' copy: drums only, distinct bars 1..8. select/patch: integer steps 0<=a<b<=128, preserve crossing notes. tempo: integer bpm 60..180. adopt requires view covering preview selection.'+
+        ' studioRead: only for an open multitrack studio. scoreActive means the short score is open (read for score data). Do not repeat studioRead while unavailable. Read-only studio summary, 1-based active track and optional local measurements (linear peak and RMS, stereo correlation). No studio writes. Never claim to have heard audio.',
       parameters:{
-        op:{type:'string',required:true,enum:['open','close','loop','export','read','studioRead','copy','tempo','undo','select','listen','stop','variant','adopt','patch']},
+        op:{type:'string',required:true,enum:operations},
         recent:{type:'boolean'},enabled:{type:'boolean'},format:{type:'string',enum:['json','wav','zip']},
-        view:{type:'string'},
+        view:{type:'string',description:'Required from read for tempo and all other score actions. Omit for open, close, read and studioRead.'},
         from:{...number},
         to:{...number},
         track:{type:'string',enum:['all','drums','melody']},
@@ -42,11 +48,14 @@ export default class MusicTogether extends TypertRemoteService {
         const t=dictionary(this.hub.panels.language(session)??lang)
         if(!result.ok){
           const reason=result.reason??(result.error==='expired'?'stale':'offline')
-          const message=['playbackFailed','startTimeout'].includes(reason)?t.audioError:
+          const message=['scoreActive','studioUnavailable'].includes(reason)?t[reason]:
+            args.op==='studioRead'&&['unconfirmed','pending','cancelled'].includes(reason)?t.studioUnconfirmed:
+            ['playbackFailed','startTimeout'].includes(reason)?t.audioError:
             reason==='offline'?t.offline:reason==='editing'?t.busy:
             ['stale','reopened','interrupted','cancelled'].includes(reason)?t.stale:
             ['pending','unconfirmed'].includes(reason)?t.check:t.invalid
-          return JSON.stringify({ok:false,reason,error:message,state:result.state})
+          const {allowed,missing,unexpected}=result
+          return JSON.stringify({ok:false,reason,error:message,state:result.state,allowed,missing,unexpected})
         }
         if(args.op==='studioRead')return JSON.stringify(result)
         return JSON.stringify({...result,action:t[args.op],...(args.op==='export'?{notice:t.download}:{})})

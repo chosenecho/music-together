@@ -836,7 +836,7 @@ test('L2 手动循环使旧请求失效，继续播放并允许重读后采用',
 
 import {registerHooks} from 'node:module'
 import {project as projectScore} from '../projection.mjs'
-async function factsTool(t){
+async function factsTool(t,frameCall){
   // Substitute only host registration. Execute the installed tool, mailbox and editor.
   const modules={
     '@deepseek-ai/cordis':"export const Service={init:'init'}",
@@ -856,14 +856,15 @@ async function factsTool(t){
   const h=deskHarness()
   async function ask(args,transform=x=>x){
     const answer=tool.execute(args,{agent:{session:{id:'s'}}})
+    if(!plugin.hub.entries.get('s')?.pending)return JSON.parse(tool.output.render(null,await answer)[0].text)
     const {id}=await send('poll')
     await send('claim',{id})
     const {input}=await send('dispatch',{id})
     if(transform===null)await send('leave')
-    else await send('answer',{id,result:transform(await h.call(input))})
+    else await send('answer',{id,result:transform(await (frameCall??h.call)(input))})
     return JSON.parse(tool.output.render(null,await answer)[0].text)
   }
-  return {...h,ask}
+  return {...h,ask,tool}
 }
 test('FACTS M1 两次擦除、拖移、模型撤销及越界过滤到工具文本',async t=>{
   const {run,ask,read}=await factsTool(t)
@@ -997,4 +998,82 @@ test('FACTS M2 执行前明确拒绝与未知失败分开且不透传文本',asy
     assert.ok(!('state' in result))
     assert.doesNotMatch(JSON.stringify(result),/private/)
   }
+})
+
+test('短曲工具字段拒绝、改速回读和手改保护',async t=>{
+  const {tool,ask,run}=await factsTool(t)
+  const before=await ask({op:'read'})
+  const missing=await ask({op:'tempo',bpm:105})
+  assert.equal(missing.reason,'invalid')
+  assert.deepEqual(missing.missing,['view'])
+  assert.deepEqual(missing.allowed,['op','view','bpm'])
+  assert.match(tool.description,/tempo\(view,bpm\)/)
+  assert.match(tool.description,/read\(from\?,to\?,track\?,recent\?\)/)
+  for(const op of ['read','studioRead','open','close']){
+    const extra=await ask({op,view:before.view,privateKey:'privateValue'})
+    assert.equal(extra.reason,'invalid')
+    assert.equal(extra.unexpected,true)
+    assert.ok(!extra.allowed.includes('view'))
+    assert.doesNotMatch(JSON.stringify(extra),/private|state|instance/)
+  }
+  assert.deepEqual((await ask({op:'patch',view:before.view,a:0,b:1,track:'all'})).missing,['remove','add'])
+  const {view,...unchanged}=await ask({op:'read'})
+  assert.deepEqual({...unchanged,view:before.view},before)
+  assert.equal((await ask({op:'tempo',view,bpm:105})).ok,true)
+  const after=await ask({op:'read'})
+  assert.equal(after.version,before.version+1)
+  assert.equal(after.bpm,105)
+  for(const k of ['notes','counts','selection','selectionRevision','looping'])assert.deepEqual(after[k],before[k])
+  run('change(()=>editor.tempo(91))')
+  assert.equal((await ask({op:'tempo',view:after.view,bpm:112})).reason,'stale')
+  const current=await ask({op:'read'})
+  assert.equal(current.bpm,91)
+  assert.deepEqual(current.notes,before.notes)
+})
+test('短曲按实际声部与半开区间统计起音、延入和延出',async t=>{
+  const {ask,run}=await factsTool(t)
+  run(`patch(editor.read().notes.map(n=>n.id),[
+    {id:'left',row:0,at:15,len:2,vol:60},{id:'right',row:2,at:31,len:2,vol:60},
+    {id:'drum',row:8,at:16,len:1,vol:60},{id:'end',row:9,at:32,len:1,vol:60}])`)
+  const q={op:'read',from:2,track:'all',recent:true}
+  const r=await ask(q,x=>({...x,counts:{total:999}}))
+  assert.deepEqual(r.range,{a:16,b:32,track:'all'})
+  assert.deepEqual(r.counts,{total:3,melody:2,drums:1,onsets:2,carriedIn:1})
+  assert.deepEqual(r.crossing,{left:['left'],right:['right']})
+  assert.deepEqual((await ask({...q,track:'drums'})).counts,{total:1,melody:0,drums:1,onsets:1,carriedIn:0})
+  assert.deepEqual((await ask({...q,from:8})).counts,{total:0,melody:0,drums:0,onsets:0,carriedIn:0})
+  assert.equal((await ask({op:'select',view:r.view,a:16,b:17,track:'melody'})).ok,true)
+  const selected=await ask({op:'read'})
+  assert.deepEqual(selected.range,{a:16,b:17,track:'melody'})
+  assert.deepEqual(selected.counts,{total:1,melody:1,drums:0,onsets:0,carriedIn:1})
+  const bad=await ask(q,x=>({...x,notes:[...x.notes,x.notes[0]]}))
+  assert.equal(bad.reason,'unconfirmed')
+  assert.ok(!('counts' in bad))
+})
+
+test('studioRead 短曲页、不可用与无效回执到工具文本',async t=>{
+  const parent={},root={hidden:true,addEventListener(){}},score={hidden:false}
+  let connect,reply
+  const port={postMessage(m){if(m.id)reply=m.result}}
+  const ctx=createContext({parent,window:{addEventListener(k,f){if(k==='message')connect=f},removeEventListener(){}},
+    document:{querySelector:()=>score,addEventListener(){}},MutationObserver:class{observe(){}},
+    $:()=>root,StudioProject:{},StudioSound:{},studioText:()=>({}),gesture:null,
+    editor:M.editor(M.demo()),musicDesk(){assert.fail('unexpected score operation')}})
+  for(const file of ['studio','frame'])new Script(readFileSync('editor/'+file+'.js','utf8')).runInContext(ctx)
+  connect({source:parent,data:{kind:'music-together-port'},ports:[port]})
+  const query={op:'studioRead'}
+  const {ask,tool}=await factsTool(t,async input=>{
+    const expires=Date.now()+5000
+    for(const kind of ['prepare','run'])await port.onmessage({data:{kind,id:'one',expires,input}})
+    return reply
+  })
+  assert.match(tool.description,/scoreActive/)
+  assert.deepEqual(await ask(query),{ok:false,reason:'scoreActive',error:'The score is active. The studio is closed.'})
+  score.hidden=true
+  assert.equal((await ask(query)).reason,'studioUnavailable')
+  for(const bad of [{ok:false,error:'Studio inactive'},{ok:false,reason:'scoreActive',view:'secret'},null]){
+    assert.deepEqual(await ask(query,()=>bad),{ok:false,reason:'unconfirmed',error:'Studio reading unconfirmed.'})
+  }
+  await ask(query,null)
+  assert.equal((await ask(query)).reason,'offline')
 })

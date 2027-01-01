@@ -4,7 +4,7 @@
 
 ## 安装与使用
 
-仅支持 DeepSeek Harness 0.4.0-rc.2。在 DSH 插件市场搜索「一起音乐」，点击「安装」并启用。也可以[让 AI 帮忙安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)，指定一起音乐（dsh-music-together 0.2.0）。插件自带编辑器和合成器，安装后无需构建。
+仅支持 DeepSeek Harness 0.4.0-rc.2。在 DSH 插件市场搜索「一起音乐」，点击「安装」并启用。也可以[让 AI 帮忙安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)，指定一起音乐（dsh-music-together 0.2.1）。插件自带编辑器和合成器，安装后无需构建。
 
 从右侧工具页打开「一起音乐」，或说「打开一起音乐，单听最后一小节的鼓」。点时间尺拖选，点空格添加，拖动移位，双击删除。选 A 或 B 听变奏，点采用才写入。撤销一次只退一步。
 

@@ -50,7 +50,7 @@
         }
         if(kind!=='run'||staged!==id)throw Error('Not prepared')
         staged=null
-        if(input?.op==='studioRead')result=studio?.inspect()??{ok:false,error:'Studio inactive'}
+        if(input?.op==='studioRead')result=studio?studio.inspect():{ok:false,reason:'studioUnavailable'}
         else if(studio?.active())result={ok:false,reason:'studioActive'}
         else result=await musicDesk(input)
         checkpoint()

@@ -233,6 +233,8 @@ export function project(input,record,before){
     for(const ns of [notes,result.previewNotes??[]]){
       validateNotes(ns)
     }
+    const total=notes.length,drums=notes.filter(n=>n.row>=8).length,carriedIn=crossing.left.length
+    result.counts={total,melody:total-drums,drums,onsets:total-carriedIn,carriedIn}
   }
   if(input.op==='copy'||input.op==='patch'){
     let r
